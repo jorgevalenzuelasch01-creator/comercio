@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 
 const fmt = (n) => "$" + Number(n || 0).toLocaleString("es-AR", { maximumFractionDigits: 0 });
 
@@ -20,6 +20,15 @@ const VARIABLES_DEFAULT = [
   { id: 1, nombre: "Ingresos Brutos", monto: 9500 },
   { id: 2, nombre: "Comisión tarjeta", monto: 3200 },
 ];
+
+function leer(clave, defecto) {
+  try {
+    const v = localStorage.getItem(clave);
+    return v !== null ? JSON.parse(v) : defecto;
+  } catch {
+    return defecto;
+  }
+}
 
 const inp = {
   width: "100%", boxSizing: "border-box",
@@ -52,14 +61,21 @@ const TABS = [
 
 export default function App() {
   const [tab, setTab] = useState("inicio");
-  const [margen, setMargen] = useState(40);
-  const [margenTemp, setMargenTemp] = useState("40");
-  const [nombreNegocio, setNombreNegocio] = useState("Mi Tienda");
-  const [configurado, setConfigurado] = useState(false);
+  const [margen, setMargen] = useState(() => leer("comercio_margen", 40));
+  const [margenTemp, setMargenTemp] = useState(() => String(leer("comercio_margen", 40)));
+  const [nombreNegocio, setNombreNegocio] = useState(() => leer("comercio_nombre", "Mi Tienda"));
+  const [configurado, setConfigurado] = useState(() => leer("comercio_configurado", false));
 
-  const [ventas, setVentas] = useState(VENTAS_DEFAULT);
-  const [gastosFijos, setGastosFijos] = useState(GASTOS_FIJOS_DEFAULT);
-  const [gastosVariables, setGastosVariables] = useState(VARIABLES_DEFAULT);
+  const [ventas, setVentas] = useState(() => leer("comercio_ventas", VENTAS_DEFAULT));
+  const [gastosFijos, setGastosFijos] = useState(() => leer("comercio_gastosFijos", GASTOS_FIJOS_DEFAULT));
+  const [gastosVariables, setGastosVariables] = useState(() => leer("comercio_gastosVariables", VARIABLES_DEFAULT));
+
+  useEffect(() => { localStorage.setItem("comercio_ventas", JSON.stringify(ventas)); }, [ventas]);
+  useEffect(() => { localStorage.setItem("comercio_gastosFijos", JSON.stringify(gastosFijos)); }, [gastosFijos]);
+  useEffect(() => { localStorage.setItem("comercio_gastosVariables", JSON.stringify(gastosVariables)); }, [gastosVariables]);
+  useEffect(() => { localStorage.setItem("comercio_margen", JSON.stringify(margen)); }, [margen]);
+  useEffect(() => { localStorage.setItem("comercio_nombre", JSON.stringify(nombreNegocio)); }, [nombreNegocio]);
+  useEffect(() => { localStorage.setItem("comercio_configurado", JSON.stringify(configurado)); }, [configurado]);
 
   const [ventaHoy, setVentaHoy] = useState("");
   const [nuevoFijo, setNuevoFijo] = useState({ nombre: "", monto: "" });
