@@ -2,33 +2,50 @@ import { useState, useEffect } from "react";
 
 const fmt = (n) => "$" + Number(n || 0).toLocaleString("es-AR", { maximumFractionDigits: 0 });
 
-const VENTAS_DEFAULT = [
-  { id: 1, fecha: "21/04", monto: 90000 },
-  { id: 2, fecha: "22/04", monto: 120000 },
-  { id: 3, fecha: "23/04", monto: 75000 },
-  { id: 4, fecha: "24/04", monto: 140000 },
-  { id: 5, fecha: "25/04", monto: 95000 },
-];
+const MESES_ES = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
 
-const GASTOS_FIJOS_DEFAULT = [
-  { id: 1, nombre: "Alquiler", monto: 80000 },
-  { id: 2, nombre: "Empleada", monto: 120000 },
-  { id: 3, nombre: "Luz estimada", monto: 15000 },
-];
+function mesHoy() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
 
-const VARIABLES_DEFAULT = [
-  { id: 1, nombre: "Ingresos Brutos", monto: 9500 },
-  { id: 2, nombre: "Comisión tarjeta", monto: 3200 },
-];
+function labelMes(clave) {
+  if (!clave) return "";
+  const [y, m] = clave.split("-");
+  return `${MESES_ES[parseInt(m) - 1]} ${y}`;
+}
 
 function leer(clave, defecto) {
   try {
     const v = localStorage.getItem(clave);
     return v !== null ? JSON.parse(v) : defecto;
-  } catch {
-    return defecto;
-  }
+  } catch { return defecto; }
 }
+
+function guardar(clave, valor) {
+  try { localStorage.setItem(clave, JSON.stringify(valor)); } catch {}
+}
+
+// Migración de claves viejas (sin mes) a claves nuevas (con mes)
+(function migrar() {
+  const hoy = mesHoy();
+  ["ventas", "gastosFijos", "gastosVariables"].forEach(key => {
+    const viejo = localStorage.getItem(`comercio_${key}`);
+    if (viejo !== null) {
+      if (!localStorage.getItem(`comercio_${hoy}_${key}`)) {
+        localStorage.setItem(`comercio_${hoy}_${key}`, viejo);
+      }
+      localStorage.removeItem(`comercio_${key}`);
+    }
+  });
+  // Si había datos viejos, registrar el mes actual en la lista
+  if (localStorage.getItem(`comercio_${hoy}_ventas`)) {
+    const meses = leer("comercio_meses", []);
+    if (!meses.includes(hoy)) {
+      guardar("comercio_meses", [...meses, hoy]);
+    }
+  }
+})();
 
 const inp = {
   width: "100%", boxSizing: "border-box",
@@ -56,31 +73,67 @@ const TABS = [
   { id: "inicio", icon: "🏠", label: "Inicio" },
   { id: "ventas", icon: "💰", label: "Ventas" },
   { id: "gastos", icon: "📋", label: "Gastos" },
+  { id: "meses", icon: "📅", label: "Meses" },
   { id: "config", icon: "⚙️", label: "Config" },
 ];
 
 export default function App() {
+  const HOY = mesHoy();
+
   const [tab, setTab] = useState("inicio");
   const [margen, setMargen] = useState(() => leer("comercio_margen", 40));
   const [margenTemp, setMargenTemp] = useState(() => String(leer("comercio_margen", 40)));
   const [nombreNegocio, setNombreNegocio] = useState(() => leer("comercio_nombre", "Mi Tienda"));
   const [configurado, setConfigurado] = useState(() => leer("comercio_configurado", false));
+  const [meses, setMeses] = useState(() => leer("comercio_meses", []));
+  const [mostrarNuevoMes, setMostrarNuevoMes] = useState(false);
 
-  const [ventas, setVentas] = useState(() => leer("comercio_ventas", VENTAS_DEFAULT));
-  const [gastosFijos, setGastosFijos] = useState(() => leer("comercio_gastosFijos", GASTOS_FIJOS_DEFAULT));
-  const [gastosVariables, setGastosVariables] = useState(() => leer("comercio_gastosVariables", VARIABLES_DEFAULT));
-
-  useEffect(() => { localStorage.setItem("comercio_ventas", JSON.stringify(ventas)); }, [ventas]);
-  useEffect(() => { localStorage.setItem("comercio_gastosFijos", JSON.stringify(gastosFijos)); }, [gastosFijos]);
-  useEffect(() => { localStorage.setItem("comercio_gastosVariables", JSON.stringify(gastosVariables)); }, [gastosVariables]);
-  useEffect(() => { localStorage.setItem("comercio_margen", JSON.stringify(margen)); }, [margen]);
-  useEffect(() => { localStorage.setItem("comercio_nombre", JSON.stringify(nombreNegocio)); }, [nombreNegocio]);
-  useEffect(() => { localStorage.setItem("comercio_configurado", JSON.stringify(configurado)); }, [configurado]);
+  const [ventas, setVentas] = useState(() => leer(`comercio_${HOY}_ventas`, []));
+  const [gastosFijos, setGastosFijos] = useState(() => leer(`comercio_${HOY}_gastosFijos`, []));
+  const [gastosVariables, setGastosVariables] = useState(() => leer(`comercio_${HOY}_gastosVariables`, []));
 
   const [ventaHoy, setVentaHoy] = useState("");
   const [nuevoFijo, setNuevoFijo] = useState({ nombre: "", monto: "" });
   const [nuevoVariable, setNuevoVariable] = useState({ nombre: "", monto: "" });
   const [editFijoId, setEditFijoId] = useState(null);
+  const [mesDetalle, setMesDetalle] = useState(null);
+
+  // Detectar mes nuevo al configurar por primera vez o al abrir la app
+  useEffect(() => {
+    if (!configurado) return;
+    const mesesGuardados = leer("comercio_meses", []);
+    if (!mesesGuardados.includes(HOY)) {
+      if (mesesGuardados.length > 0) {
+        setMostrarNuevoMes(true);
+      } else {
+        const nuevos = [HOY];
+        setMeses(nuevos);
+        guardar("comercio_meses", nuevos);
+      }
+    }
+  }, [configurado]);
+
+  useEffect(() => { guardar(`comercio_${HOY}_ventas`, ventas); }, [ventas]);
+  useEffect(() => { guardar(`comercio_${HOY}_gastosFijos`, gastosFijos); }, [gastosFijos]);
+  useEffect(() => { guardar(`comercio_${HOY}_gastosVariables`, gastosVariables); }, [gastosVariables]);
+  useEffect(() => { guardar("comercio_margen", margen); }, [margen]);
+  useEffect(() => { guardar("comercio_nombre", nombreNegocio); }, [nombreNegocio]);
+  useEffect(() => { guardar("comercio_configurado", configurado); }, [configurado]);
+  useEffect(() => { guardar("comercio_meses", meses); }, [meses]);
+
+  useEffect(() => {
+    const save = () => {
+      guardar(`comercio_${HOY}_ventas`, ventas);
+      guardar(`comercio_${HOY}_gastosFijos`, gastosFijos);
+      guardar(`comercio_${HOY}_gastosVariables`, gastosVariables);
+      guardar("comercio_margen", margen);
+      guardar("comercio_nombre", nombreNegocio);
+      guardar("comercio_configurado", configurado);
+      guardar("comercio_meses", meses);
+    };
+    window.addEventListener("beforeunload", save);
+    return () => window.removeEventListener("beforeunload", save);
+  }, [ventas, gastosFijos, gastosVariables, margen, nombreNegocio, configurado, meses]);
 
   const calcQuedaste = (venta) => Math.round(venta - venta / (1 + margen / 100));
   const calcCosto = (venta) => Math.round(venta / (1 + margen / 100));
@@ -96,14 +149,14 @@ export default function App() {
   const comoVasAQuedar = totalQuedaste - totalGastos;
   const pct = Math.min(100, Math.round((totalQuedaste / Math.max(totalGastos, 1)) * 100));
 
-  const hoy = () => {
+  const fechaHoy = () => {
     const d = new Date();
     return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
   };
 
   const agregarVenta = () => {
     if (!ventaHoy || isNaN(ventaHoy)) return;
-    setVentas([...ventas, { id: Date.now(), fecha: hoy(), monto: Number(ventaHoy) }]);
+    setVentas([...ventas, { id: Date.now(), fecha: fechaHoy(), monto: Number(ventaHoy) }]);
     setVentaHoy("");
   };
 
@@ -123,6 +176,33 @@ export default function App() {
     setGastosVariables([...gastosVariables, { id: Date.now(), nombre: nuevoVariable.nombre, monto: Number(nuevoVariable.monto) }]);
     setNuevoVariable({ nombre: "", monto: "" });
   };
+
+  const iniciarNuevoMes = () => {
+    const ultimoMes = [...meses].sort().pop();
+    const fijosCopia = leer(`comercio_${ultimoMes}_gastosFijos`, []);
+    const nuevosMeses = meses.includes(HOY) ? meses : [...meses, HOY];
+    setMeses(nuevosMeses);
+    guardar("comercio_meses", nuevosMeses);
+    setVentas([]);
+    setGastosFijos(fijosCopia);
+    setGastosVariables([]);
+    setMostrarNuevoMes(false);
+  };
+
+  // Datos de meses anteriores para historial
+  const historial = [...meses]
+    .filter(m => m !== HOY)
+    .sort()
+    .reverse()
+    .map(m => {
+      const v = leer(`comercio_${m}_ventas`, []);
+      const gf = leer(`comercio_${m}_gastosFijos`, []);
+      const gv = leer(`comercio_${m}_gastosVariables`, []);
+      const tv = v.reduce((a, x) => a + x.monto, 0);
+      const tq = Math.round(tv - tv / (1 + margen / 100));
+      const tg = gf.reduce((a, x) => a + x.monto, 0) + gv.reduce((a, x) => a + x.monto, 0);
+      return { clave: m, label: labelMes(m), tv, tq, tg, resultado: tq - tg, dias: v.length, gf, gv, v };
+    });
 
   // ── BIENVENIDA ──
   if (!configurado) {
@@ -159,8 +239,56 @@ export default function App() {
             </div>
           </div>
 
-          <button onClick={() => { setMargen(Number(margenTemp) || 40); setConfigurado(true); }} style={btnGold}>
+          <button onClick={() => {
+            const m = Number(margenTemp) || 40;
+            setMargen(m);
+            setConfigurado(true);
+            // Registrar primer mes
+            const mesesGuardados = leer("comercio_meses", []);
+            if (!mesesGuardados.includes(HOY)) {
+              const nuevos = [...mesesGuardados, HOY];
+              setMeses(nuevos);
+              guardar("comercio_meses", nuevos);
+            }
+          }} style={btnGold}>
             Empezar →
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // ── DIALOGO NUEVO MES ──
+  if (mostrarNuevoMes) {
+    const ultimoMes = [...meses].sort().pop();
+    return (
+      <div style={{ minHeight: "100vh", background: "#f7f3ee", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 24, fontFamily: "Georgia, serif" }}>
+        <div style={{ width: "100%", maxWidth: 400 }}>
+          <div style={{ fontSize: 48, textAlign: "center", marginBottom: 8 }}>📅</div>
+          <div style={{ fontSize: 24, fontWeight: 900, textAlign: "center", color: "#1a1410", marginBottom: 6 }}>
+            ¡Arrancó {labelMes(HOY)}!
+          </div>
+          <div style={{ fontSize: 13, color: "#8a7f6f", textAlign: "center", marginBottom: 24, lineHeight: 1.7 }}>
+            Es un mes nuevo. Tus <b style={{ color: "#1a1410" }}>gastos fijos</b> se copian automáticamente porque no cambian. Las ventas y los gastos del mes arrancan de cero.
+          </div>
+
+          <div style={{ background: "#fff", border: "1px solid #e8e0d0", borderRadius: 14, padding: 16, marginBottom: 24 }}>
+            <div style={{ fontSize: 11, color: "#8a7f6f", fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, marginBottom: 12 }}>
+              Se copian de {labelMes(ultimoMes)}
+            </div>
+            {leer(`comercio_${ultimoMes}_gastosFijos`, []).map(f => (
+              <div key={f.id} style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+                <span style={{ fontSize: 13, color: "#6a5f4f" }}>📌 {f.nombre}</span>
+                <span style={{ fontSize: 13, fontWeight: 700 }}>{fmt(f.monto)}</span>
+              </div>
+            ))}
+            {leer(`comercio_${ultimoMes}_gastosFijos`, []).length === 0 && (
+              <div style={{ fontSize: 12, color: "#b0a89a" }}>No había gastos fijos cargados.</div>
+            )}
+          </div>
+
+          <button onClick={iniciarNuevoMes} style={btnGold}>
+            Arrancar {labelMes(HOY)} →
           </button>
         </div>
       </div>
@@ -180,8 +308,8 @@ export default function App() {
               <div style={{ fontSize: 17, fontWeight: 800, color: "#f5f0e8" }}>{nombreNegocio}</div>
             </div>
             <div style={{ textAlign: "right" }}>
-              <div style={{ fontSize: 10, color: "#6a5f4f" }}>Marcás el</div>
-              <div style={{ fontSize: 18, fontWeight: 800, color: "#c8a96e" }}>{margen}%</div>
+              <div style={{ fontSize: 10, color: "#6a5f4f" }}>{labelMes(HOY)}</div>
+              <div style={{ fontSize: 15, fontWeight: 800, color: "#c8a96e" }}>Marcás {margen}%</div>
             </div>
           </div>
           <div style={{ display: "flex" }}>
@@ -191,7 +319,7 @@ export default function App() {
                 background: "transparent",
                 borderBottom: `2px solid ${tab === t.id ? "#c8a96e" : "transparent"}`,
                 color: tab === t.id ? "#c8a96e" : "#6a5f4f",
-                fontSize: 11, fontWeight: 700, fontFamily: "Georgia, serif",
+                fontSize: 10, fontWeight: 700, fontFamily: "Georgia, serif",
               }}>
                 {t.icon} {t.label}
               </button>
@@ -206,7 +334,6 @@ export default function App() {
         {tab === "inicio" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
 
-            {/* Resultado principal */}
             <div style={{
               borderRadius: 16,
               background: comoVasAQuedar >= 0 ? "linear-gradient(135deg,#0d2b1f,#0a3d2b)" : "linear-gradient(135deg,#2b0d0d,#3d1515)",
@@ -224,14 +351,12 @@ export default function App() {
               </div>
             </div>
 
-            {/* Aviso */}
             <div style={{ background: "#fffbf0", border: "1px solid #c8a96e55", borderRadius: 12, padding: "12px 14px" }}>
               <div style={{ fontSize: 11, color: "#8a6a2a", lineHeight: 1.7 }}>
                 ⚠️ <b>Esto es una orientación, no un número exacto.</b> Te ayuda a saber si vas bien o mal, pero no es la cifra real hasta que conozcas el costo exacto de cada cosa que vendiste.
               </div>
             </div>
 
-            {/* Barra cobertura */}
             <div style={card}>
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
                 <span style={{ fontSize: 13, fontWeight: 700 }}>¿Cuánto de tus gastos cubrís?</span>
@@ -251,7 +376,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Explicación del cálculo en lenguaje simple */}
             <div style={card}>
               <div style={{ fontSize: 11, color: "#8a7f6f", textTransform: "uppercase", letterSpacing: 1, fontWeight: 700, marginBottom: 14 }}>
                 Cómo se arma el número
@@ -293,7 +417,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Mini stats */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               <div style={card}>
                 <div style={{ fontSize: 10, color: "#8a7f6f" }}>📅 Días cargados</div>
@@ -369,7 +492,7 @@ export default function App() {
               <div style={{ fontSize: 11, color: "#c8a96e", textTransform: "uppercase", letterSpacing: 2, fontWeight: 700, marginBottom: 6 }}>
                 📌 {editFijoId ? "Editar gasto fijo" : "Gastos que pagás todos los meses"}
               </div>
-              <div style={{ fontSize: 11, color: "#6a5f4f", marginBottom: 12 }}>Alquiler, sueldos, luz... Se cargan una vez y no cambian.</div>
+              <div style={{ fontSize: 11, color: "#6a5f4f", marginBottom: 12 }}>Alquiler, sueldos, luz... Se cargan una vez y se copian al mes siguiente.</div>
               <input placeholder="Nombre (ej: Alquiler, Empleada...)" value={nuevoFijo.nombre}
                 onChange={e => setNuevoFijo({ ...nuevoFijo, nombre: e.target.value })}
                 style={{ ...inp, background: "#2a2018", color: "#f5f0e8", border: "1px solid #3a3020" }} />
@@ -385,7 +508,7 @@ export default function App() {
               <div key={f.id} style={{ ...card, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 700 }}>📌 {f.nombre}</div>
-                  <div style={{ fontSize: 11, color: "#8a7f6f" }}>Todos los meses</div>
+                  <div style={{ fontSize: 11, color: "#8a7f6f" }}>Se copia al mes siguiente</div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <span style={{ fontSize: 15, fontWeight: 800 }}>{fmt(f.monto)}</span>
@@ -438,6 +561,165 @@ export default function App() {
               <span style={{ fontSize: 14, fontWeight: 800, color: "#c8a96e" }}>TODO LO QUE SALIÓ</span>
               <span style={{ fontSize: 18, fontWeight: 900, color: "#ff5e5e" }}>{fmt(totalGastos)}</span>
             </div>
+          </div>
+        )}
+
+        {/* ── MESES / HISTORIAL ── */}
+        {tab === "meses" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+
+            {/* Mes actual */}
+            <div style={{
+              borderRadius: 14,
+              background: comoVasAQuedar >= 0 ? "linear-gradient(135deg,#0d2b1f,#0a3d2b)" : "linear-gradient(135deg,#2b0d0d,#3d1515)",
+              border: `1px solid ${comoVasAQuedar >= 0 ? "#00c89633" : "#ff5e5e33"}`,
+              padding: 16,
+            }}>
+              <div style={{ fontSize: 10, color: "#6b8a7a", letterSpacing: 2, textTransform: "uppercase", marginBottom: 4 }}>Mes en curso</div>
+              <div style={{ fontSize: 16, fontWeight: 800, color: "#f5f0e8", marginBottom: 12 }}>{labelMes(HOY)}</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+                <div>
+                  <div style={{ fontSize: 10, color: "#6b8a7a" }}>Ventas</div>
+                  <div style={{ fontSize: 14, fontWeight: 800, color: "#f5f0e8" }}>{fmt(totalVentas)}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 10, color: "#6b8a7a" }}>Gastos</div>
+                  <div style={{ fontSize: 14, fontWeight: 800, color: "#ff5e5e" }}>{fmt(totalGastos)}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 10, color: "#6b8a7a" }}>Resultado</div>
+                  <div style={{ fontSize: 14, fontWeight: 800, color: comoVasAQuedar >= 0 ? "#00c896" : "#ff5e5e" }}>
+                    {comoVasAQuedar >= 0 ? "+" : ""}{fmt(comoVasAQuedar)}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {historial.length > 0 && (
+              <div style={{ fontSize: 11, color: "#8a7f6f", textTransform: "uppercase", letterSpacing: 1, fontWeight: 700, marginTop: 4 }}>
+                Meses anteriores
+              </div>
+            )}
+
+            {historial.length === 0 && (
+              <div style={{ ...card, textAlign: "center", color: "#b0a89a", fontSize: 13, padding: 24 }}>
+                Acá vas a ver el historial de meses anteriores cuando completes tu primer mes.
+              </div>
+            )}
+
+            {historial.map(h => {
+              const abierto = mesDetalle === h.clave;
+              return (
+                <div key={h.clave} style={{ borderRadius: 14, border: "1px solid #e8e0d0", overflow: "hidden" }}>
+                  {/* Cabecera del mes */}
+                  <button
+                    onClick={() => setMesDetalle(abierto ? null : h.clave)}
+                    style={{
+                      width: "100%", background: "#fff", border: "none", cursor: "pointer",
+                      padding: 16, fontFamily: "Georgia, serif", textAlign: "left",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                      <div style={{ fontSize: 15, fontWeight: 800, color: "#1a1410" }}>{h.label}</div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <div style={{
+                          background: h.resultado >= 0 ? "#f0faf6" : "#fff0f0",
+                          border: `1px solid ${h.resultado >= 0 ? "#00c89633" : "#ff5e5e33"}`,
+                          borderRadius: 8, padding: "4px 10px",
+                          fontSize: 14, fontWeight: 900,
+                          color: h.resultado >= 0 ? "#00c896" : "#ff5e5e",
+                        }}>
+                          {h.resultado >= 0 ? "+" : ""}{fmt(h.resultado)}
+                        </div>
+                        <span style={{ color: "#b0a89a", fontSize: 12 }}>{abierto ? "▲" : "▼"}</span>
+                      </div>
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
+                      <div>
+                        <div style={{ fontSize: 10, color: "#8a7f6f" }}>Ventas</div>
+                        <div style={{ fontSize: 13, fontWeight: 700 }}>{fmt(h.tv)}</div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 10, color: "#8a7f6f" }}>Gastos</div>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: "#ff5e5e" }}>{fmt(h.tg)}</div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 10, color: "#8a7f6f" }}>Días</div>
+                        <div style={{ fontSize: 13, fontWeight: 700 }}>{h.dias}</div>
+                      </div>
+                    </div>
+                  </button>
+
+                  {/* Detalle expandible */}
+                  {abierto && (
+                    <div style={{ borderTop: "1px solid #e8e0d0", background: "#f7f3ee", padding: 16 }}>
+
+                      {/* Ventas del mes */}
+                      {h.v.length > 0 && (
+                        <div style={{ marginBottom: 16 }}>
+                          <div style={{ fontSize: 11, color: "#8a7f6f", fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>
+                            Ventas
+                          </div>
+                          {[...h.v].reverse().map(v => (
+                            <div key={v.id} style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+                              <span style={{ fontSize: 12, color: "#6a5f4f" }}>{v.fecha}</span>
+                              <span style={{ fontSize: 12, fontWeight: 700 }}>{fmt(v.monto)}</span>
+                            </div>
+                          ))}
+                          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, paddingTop: 6, borderTop: "1px solid #e8e0d0" }}>
+                            <span style={{ fontSize: 12, fontWeight: 700 }}>Total vendido</span>
+                            <span style={{ fontSize: 13, fontWeight: 800 }}>{fmt(h.tv)}</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Gastos fijos */}
+                      {h.gf.length > 0 && (
+                        <div style={{ marginBottom: 12 }}>
+                          <div style={{ fontSize: 11, color: "#8a7f6f", fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>
+                            Gastos fijos
+                          </div>
+                          {h.gf.map(g => (
+                            <div key={g.id} style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+                              <span style={{ fontSize: 12, color: "#6a5f4f" }}>📌 {g.nombre}</span>
+                              <span style={{ fontSize: 12, fontWeight: 700, color: "#ff5e5e" }}>{fmt(g.monto)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Gastos variables */}
+                      {h.gv.length > 0 && (
+                        <div style={{ marginBottom: 12 }}>
+                          <div style={{ fontSize: 11, color: "#8a7f6f", fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>
+                            Gastos del mes
+                          </div>
+                          {h.gv.map(g => (
+                            <div key={g.id} style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+                              <span style={{ fontSize: 12, color: "#6a5f4f" }}>⚡ {g.nombre}</span>
+                              <span style={{ fontSize: 12, fontWeight: 700, color: "#ff5e5e" }}>{fmt(g.monto)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Resultado final del mes */}
+                      <div style={{
+                        background: h.resultado >= 0 ? "#f0faf6" : "#fff0f0",
+                        border: `1px solid ${h.resultado >= 0 ? "#00c89633" : "#ff5e5e33"}`,
+                        borderRadius: 10, padding: "12px 14px",
+                        display: "flex", justifyContent: "space-between", alignItems: "center",
+                      }}>
+                        <span style={{ fontSize: 13, fontWeight: 700 }}>Cerró el mes</span>
+                        <span style={{ fontSize: 18, fontWeight: 900, color: h.resultado >= 0 ? "#00c896" : "#ff5e5e" }}>
+                          {h.resultado >= 0 ? "+" : ""}{fmt(h.resultado)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 
